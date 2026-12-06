@@ -1,43 +1,58 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
-  MapPin,
   Layers,
-  ZoomIn,
   Search,
-  Filter,
-  Maximize2,
-  Sprout,
   Compass,
-  CheckCircle2,
-  AlertTriangle,
+  PlusCircle,
+  Phone,
+  Building2,
 } from 'lucide-react';
-import { FarmPlot, UserRole } from '../../types';
+import { AgroHub, CallTarget, Farmer, FarmPlot, UserRole } from '../../types';
+import { FarmPlotMapperModal } from './FarmPlotMapperModal';
 
 interface FarmMapsProps {
   plots: FarmPlot[];
+  farmers: Farmer[];
+  agroHubs: AgroHub[];
   activeRole: UserRole;
+  currentUserId: string;
+  onAddPlot: (plot: FarmPlot) => void;
+  onInitiateCall: (target: CallTarget) => void;
   onSelectPlot?: (plot: FarmPlot) => void;
 }
 
-export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) => {
+export const FarmMapsModule: React.FC<FarmMapsProps> = ({
+  plots,
+  farmers,
+  agroHubs,
+  activeRole,
+  currentUserId,
+  onAddPlot,
+  onInitiateCall,
+}) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layersGroupRef = useRef<L.FeatureGroup | null>(null);
 
   const [selectedPlot, setSelectedPlot] = useState<FarmPlot | null>(plots[0] || null);
   const [filterCrop, setFilterCrop] = useState<string>('ALL');
+  const [filterHub, setFilterHub] = useState<string>('ALL');
   const [filterDistrict, setFilterDistrict] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isMapperOpen, setIsMapperOpen] = useState(false);
+
+  const canMapPlot = ['Administrator', 'Field Officer', 'Field Supervisor'].includes(activeRole);
 
   // Extract filter options
   const cropList = Array.from(new Set(plots.flatMap((p) => p.cropTypes)));
-  const districtList = Array.from(new Set(plots.map((p) => p.district)));
+  const districtList = Array.from(new Set(plots.map((p) => p.lga)));
 
   // Filtered plots
   const filteredPlots = plots.filter((plot) => {
+    if (filterHub !== 'ALL' && plot.hubId !== filterHub) return false;
     if (filterCrop !== 'ALL' && !plot.cropTypes.includes(filterCrop)) return false;
-    if (filterDistrict !== 'ALL' && plot.district !== filterDistrict) return false;
+    if (filterDistrict !== 'ALL' && plot.lga !== filterDistrict) return false;
     if (
       searchQuery.trim() &&
       !plot.plotCode.toLowerCase().includes(searchQuery.toLowerCase()) &&
@@ -51,22 +66,21 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
 
   // Color helper based on primary crop
   const getCropColor = (crops: string[]) => {
-    if (crops.some((c) => c.includes('Cocoa'))) return '#15803d'; // Emerald green
-    if (crops.some((c) => c.includes('Maize'))) return '#d97706'; // Amber gold
-    if (crops.some((c) => c.includes('Soybean'))) return '#0284c7'; // Sky blue
-    if (crops.some((c) => c.includes('Cassava'))) return '#854d0e'; // Brown Ochre
+    if (crops.some((c) => c.includes('Cocoa'))) return '#15803d';
+    if (crops.some((c) => c.includes('Maize'))) return '#d97706';
+    if (crops.some((c) => c.includes('Soybean'))) return '#0284c7';
+    if (crops.some((c) => c.includes('Cassava'))) return '#854d0e';
     return '#4f46e5';
   };
 
   // Initialize Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
-    if (mapInstanceRef.current) return; // already initialized
+    if (mapInstanceRef.current) return;
 
-    // Center on central Ghana agro belt (Kumasi/Bekwai region: ~6.68, -1.62)
     const map = L.map(mapContainerRef.current, {
-      center: [6.69, -1.55],
-      zoom: 9,
+      center: [7.8, 5.8],
+      zoom: 7,
       zoomControl: true,
     });
 
@@ -97,7 +111,6 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
     filteredPlots.forEach((plot) => {
       const color = getCropColor(plot.cropTypes);
 
-      // Create Custom SVG Marker Icon
       const customIcon = L.divIcon({
         className: 'custom-leaflet-marker',
         html: `
@@ -127,15 +140,15 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
         popupAnchor: [0, -28],
       });
 
-      // Marker
       const marker = L.marker([plot.latitude, plot.longitude], { icon: customIcon });
 
       marker.bindPopup(`
-        <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4; min-width: 180px;">
+        <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4; min-width: 195px;">
           <div style="font-weight: bold; color: #1c1917; font-size: 13px;">${plot.plotCode}</div>
-          <div style="color: #44403c; font-weight: 600;">Farmer: ${plot.farmerName}</div>
+          <div style="color: #44403c; font-weight: 600;">Owner: ${plot.farmerName}</div>
+          <div style="color: #57534e; font-size: 11px;">Hub: ${plot.hubName}</div>
           <div style="color: #78716c; margin-top: 2px;">Crops: ${plot.cropTypes.join(', ')}</div>
-          <div style="color: #15803d; font-weight: bold; margin-top: 2px;">Area: ${plot.areaHectares} Hectares</div>
+          <div style="color: #15803d; font-weight: bold; margin-top: 2px;">Exact Size: ${plot.areaHectares} Ha ${plot.perimeterMeters ? `(${plot.perimeterMeters}m)` : ''}</div>
           <div style="margin-top: 4px; font-size: 10px; color: #a8a29e;">Status: ${plot.status}</div>
         </div>
       `);
@@ -146,7 +159,6 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
 
       featureGroup.addLayer(marker);
 
-      // Polygon Boundary
       if (plot.boundaryPolygon && plot.boundaryPolygon.length >= 3) {
         const latLngs = plot.boundaryPolygon.map((p) => [p.lat, p.lng] as [number, number]);
         const polygon = L.polygon(latLngs, {
@@ -175,7 +187,6 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
     }
   }, [filteredPlots]);
 
-  // Zoom to single plot when clicked from sidebar list
   const handleSelectPlotFromList = (plot: FarmPlot) => {
     setSelectedPlot(plot);
     const map = mapInstanceRef.current;
@@ -184,6 +195,10 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
     }
   };
 
+  const selectedPlotOwner = selectedPlot
+    ? farmers.find((f) => f.id === selectedPlot.farmerId)
+    : undefined;
+
   return (
     <div className="space-y-4">
       {/* Top Banner and Filter Bar */}
@@ -191,21 +206,35 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
         <div>
           <h2 className="text-base font-bold text-stone-900 tracking-tight flex items-center gap-2">
             <Compass className="w-5 h-5 text-emerald-700" />
-            <span>GIS Farm Mapping & Plot Boundaries</span>
+            <span>GIS Farm Mapping & GPS Boundary Verification</span>
           </h2>
           <p className="text-xs text-stone-500">
-            Satellite overlay with verified smallholder farm polygon parcels and health indexes
+            Single-owner farm parcels mapped via GPS boundary coordinates to determine exact site & hectares
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* District filter */}
+          {/* Hub filter */}
+          <select
+            value={filterHub}
+            onChange={(e) => setFilterHub(e.target.value)}
+            className="bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-700 focus:outline-none"
+          >
+            <option value="ALL">All Agro Hubs</option>
+            {agroHubs.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
+            ))}
+          </select>
+
+          {/* LGA filter */}
           <select
             value={filterDistrict}
             onChange={(e) => setFilterDistrict(e.target.value)}
             className="bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-700 focus:outline-none"
           >
-            <option value="ALL">All Districts</option>
+            <option value="ALL">All LGAs</option>
             {districtList.map((d) => (
               <option key={d} value={d}>
                 {d}
@@ -226,6 +255,17 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
               </option>
             ))}
           </select>
+
+          {canMapPlot && (
+            <button
+              type="button"
+              onClick={() => setIsMapperOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Map New Farm (GPS)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -240,7 +280,7 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search plot code or farmer..."
+                placeholder="Search plot code, farmer, or site..."
                 className="w-full pl-9 pr-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
               />
             </div>
@@ -277,14 +317,16 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
                   </div>
 
                   <div className="mt-1 text-xs font-semibold text-stone-800 truncate">
-                    {plot.farmerName}
+                    Owner: {plot.farmerName}
                   </div>
-                  <div className="text-[11px] text-stone-500 truncate">{plot.locationName}</div>
+                  <div className="text-[11px] text-stone-500 truncate">
+                    {plot.locationName} • {plot.lga}
+                  </div>
 
                   <div className="mt-2 pt-2 border-t border-stone-200/60 flex items-center justify-between text-[10px] text-stone-600">
-                    <span>{plot.cropTypes.join(', ')}</span>
+                    <span className="truncate max-w-[140px]">{plot.cropTypes.join(', ')}</span>
                     <span className="font-mono text-emerald-700">
-                      {plot.latitude.toFixed(2)}°, {plot.longitude.toFixed(2)}°
+                      {plot.latitude.toFixed(3)}°, {plot.longitude.toFixed(3)}°
                     </span>
                   </div>
                 </div>
@@ -298,13 +340,38 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
               <div className="flex items-center justify-between font-bold text-stone-900">
                 <span>Selected: {selectedPlot.plotCode}</span>
                 <span className="text-[10px] font-mono text-stone-500">
-                  {selectedPlot.boundaryPolygon.length} vertex polygon
+                  {selectedPlot.boundaryPolygon.length} GPS corners
                 </span>
+              </div>
+              <div className="text-[11px] text-stone-700 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span className="truncate">{selectedPlot.hubName}</span>
               </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] text-stone-600">
                 <div>Soil: {selectedPlot.soilType}</div>
-                <div>Irrigation: {selectedPlot.irrigationType}</div>
+                <div>
+                  Perimeter: {selectedPlot.perimeterMeters ? `${selectedPlot.perimeterMeters}m` : '—'}
+                </div>
               </div>
+              {(selectedPlotOwner?.phone || selectedPlot.farmerPhone) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInitiateCall({
+                      recipientName: selectedPlot.farmerName,
+                      recipientRole: 'Farmer',
+                      phone: selectedPlotOwner?.phone || selectedPlot.farmerPhone || '',
+                      farmerId: selectedPlot.farmerId,
+                      groupName: selectedPlotOwner?.farmerGroupName,
+                      hubName: selectedPlot.hubName,
+                    })
+                  }
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px]"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Call Owner ({selectedPlot.farmerName})</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -340,6 +407,20 @@ export const FarmMapsModule: React.FC<FarmMapsProps> = ({ plots, activeRole }) =
           </div>
         </div>
       </div>
+
+      {/* GPS Boundary Mapping Modal */}
+      {isMapperOpen && (
+        <FarmPlotMapperModal
+          farmers={farmers}
+          hubs={agroHubs}
+          currentUserId={currentUserId}
+          onClose={() => setIsMapperOpen(false)}
+          onSavePlot={(newPlot) => {
+            onAddPlot(newPlot);
+            setSelectedPlot(newPlot);
+          }}
+        />
+      )}
     </div>
   );
 };

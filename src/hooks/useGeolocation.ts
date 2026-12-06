@@ -44,10 +44,10 @@ export function useGeolocation() {
       (err) => {
         // Provide graceful agricultural simulation fallback if permission denied or unavailable
         console.warn('Geolocation error:', err.message);
-        // Fallback to Ashanti regional agro coordinates (e.g. 6.6912, -1.6244) with simulation note
+        // Fallback to Ibadan/Oyo regional agro coordinates (e.g. 7.3775, 3.9470) with simulation note
         setState({
-          latitude: 6.6912 + (Math.random() - 0.5) * 0.05,
-          longitude: -1.6244 + (Math.random() - 0.5) * 0.05,
+          latitude: 7.3775 + (Math.random() - 0.5) * 0.05,
+          longitude: 3.947 + (Math.random() - 0.5) * 0.05,
           accuracy: 5.5,
           timestamp: Date.now(),
           loading: false,

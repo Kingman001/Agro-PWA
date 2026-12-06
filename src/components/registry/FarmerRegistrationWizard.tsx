@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   X,
   Camera,
@@ -10,10 +10,14 @@ import {
   Send,
   AlertCircle,
   Sparkles,
+  Building2,
+  Users,
 } from 'lucide-react';
-import { Farmer, UserRole } from '../../types';
+import { AgroHub, Farmer, FarmerGroup, UserRole } from '../../types';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { offlineStorage } from '../../services/offlineStorage';
+import { getHubForLga } from '../../services/geoUtils';
+import { INITIAL_AGRO_HUBS, INITIAL_FARMER_GROUPS } from '../../services/sampleData';
 
 interface WizardProps {
   onClose: () => void;
@@ -21,7 +25,21 @@ interface WizardProps {
   activeRole: UserRole;
   currentUserId: string;
   currentUserName: string;
+  agroHubs?: AgroHub[];
+  farmerGroups?: FarmerGroup[];
 }
+
+const AVAILABLE_CROPS = [
+  'Cocoa',
+  'Yellow Maize',
+  'Soybeans',
+  'Cassava',
+  'Plantain Shade',
+  'Cowpea Intercrop',
+  'Sesame',
+  'Yam',
+  'Rice',
+];
 
 export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
   onClose,
@@ -29,9 +47,19 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
   activeRole,
   currentUserId,
   currentUserName,
+  agroHubs = INITIAL_AGRO_HUBS,
+  farmerGroups = INITIAL_FARMER_GROUPS,
 }) => {
   const [currentStep, setCurrentStep] = useState<number>(1);
   const geo = useGeolocation();
+
+  // All LGAs managed by Glean Agro Hubs
+  const allManagedLgas = useMemo(
+    () => agroHubs.flatMap((h) => h.managedLgas),
+    [agroHubs]
+  );
+
+  const defaultLga = allManagedLgas[0] || 'Ondo Central (Idanre)';
 
   // Form State
   const [fullName, setFullName] = useState('');
@@ -39,13 +67,56 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
   const [phone, setPhone] = useState('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [dob, setDob] = useState('1985-05-15');
-  const [district, setDistrict] = useState('Ashanti Central');
+  const [lga, setLga] = useState(defaultLga);
   const [community, setCommunity] = useState('');
-  const [cooperative, setCooperative] = useState('Golden Pod Cocoa Growers');
-  const [primaryCrop, setPrimaryCrop] = useState('Cocoa');
+
+  // Strictly 1 Farmer Group filtered by LGA/Hub
+  const eligibleGroups = useMemo(() => {
+    const byLga = farmerGroups.filter((g) => g.lga === lga);
+    if (byLga.length > 0) return byLga;
+    const hub = getHubForLga(lga, agroHubs);
+    return hub ? farmerGroups.filter((g) => g.hubId === hub.id) : farmerGroups;
+  }, [lga, farmerGroups, agroHubs]);
+
+  const [farmerGroupId, setFarmerGroupId] = useState<string>(
+    eligibleGroups[0]?.id || farmerGroups[0]?.id || ''
+  );
+
+  // Multiple crops supported per farmer
+  const [selectedCrops, setSelectedCrops] = useState<string[]>(['Cocoa']);
   const [farmSize, setFarmSize] = useState<number>(3.5);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Automatically resolve the ONLY Glean Agro Hub responsible for the chosen LGA
+  const assignedHub = useMemo(() => getHubForLga(lga, agroHubs), [lga, agroHubs]);
+  const selectedGroup = useMemo(
+    () =>
+      eligibleGroups.find((g) => g.id === farmerGroupId) ||
+      eligibleGroups[0] ||
+      farmerGroups[0],
+    [eligibleGroups, farmerGroupId, farmerGroups]
+  );
+
+  const handleLgaChange = (newLga: string) => {
+    setLga(newLga);
+    const matchingByLga = farmerGroups.filter((g) => g.lga === newLga);
+    if (matchingByLga.length > 0) {
+      setFarmerGroupId(matchingByLga[0].id);
+    } else {
+      const hub = getHubForLga(newLga, agroHubs);
+      const byHub = hub ? farmerGroups.filter((g) => g.hubId === hub.id) : [];
+      if (byHub.length > 0) {
+        setFarmerGroupId(byHub[0].id);
+      }
+    }
+  };
+
+  const toggleCrop = (crop: string) => {
+    setSelectedCrops((prev) =>
+      prev.includes(crop) ? prev.filter((c) => c !== crop) : [...prev, crop]
+    );
+  };
 
   // Photo capture handler
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -79,6 +150,18 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
         setValidationError('Community / Village name is required.');
         return;
       }
+      if (!assignedHub) {
+        setValidationError('Selected LGA must map to a valid Glean Agro Hub.');
+        return;
+      }
+      if (!selectedGroup) {
+        setValidationError('A farmer must belong to exactly 1 Farmer Group.');
+        return;
+      }
+      if (selectedCrops.length === 0) {
+        setValidationError('Select at least one crop enterprise.');
+        return;
+      }
     }
     setCurrentStep((prev) => Math.min(prev + 1, 4));
   };
@@ -89,19 +172,28 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
   };
 
   const handleComplete = async (isDraft: boolean) => {
-    const regNumber = `GA-WR-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!assignedHub || !selectedGroup) return;
+    const regNumber = `GA-NG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const newFarmer: Farmer = {
       id: `frm-${Date.now()}`,
       registrationNumber: regNumber,
-      fullName,
-      nationalId,
-      phone,
+      fullName: fullName.trim(),
+      nationalId: nationalId.trim(),
+      phone: phone.trim(),
       gender,
       dateOfBirth: dob,
-      district,
-      community,
-      cooperative,
-      primaryCrop,
+      lga,
+      district: lga,
+      community: community.trim(),
+      hubId: assignedHub.id,
+      hubName: assignedHub.name,
+      farmerGroupId: selectedGroup.id,
+      farmerGroupName: selectedGroup.name,
+      groupHeadName: selectedGroup.groupHeadName,
+      groupHeadPhone: selectedGroup.groupHeadPhone,
+      cooperative: selectedGroup.cooperative || selectedGroup.name,
+      crops: selectedCrops,
+      primaryCrop: selectedCrops[0] || 'Cocoa',
       farmSizeEstimateHa: Number(farmSize) || 1,
       status: isDraft ? 'Pending Verification' : 'Active',
       photoUrl: photoPreview || undefined,
@@ -147,7 +239,7 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
               <h2 className="text-base sm:text-lg font-bold">Farmer Registration</h2>
             </div>
             <p className="text-xs text-emerald-100/90 mt-0.5">
-              Touch-optimized enrollment form with KYC verification & offline sync
+              Touch-optimized enrollment with LGA Hub binding, Farmer Group & multi-crop support
             </p>
           </div>
           <button
@@ -163,7 +255,7 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
           <div className="flex items-center justify-between max-w-md mx-auto">
             {[
               { num: 1, label: 'Identity & Bio' },
-              { num: 2, label: 'Farm & Co-op' },
+              { num: 2, label: 'LGA, Hub & Group' },
               { num: 3, label: 'GPS Geofence' },
               { num: 4, label: 'Review & Save' },
             ].map((s) => (
@@ -212,20 +304,20 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Kofi Manu Gyasi"
+                    placeholder="e.g. Babajide Ogunleye"
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label className="block text-stone-700 font-semibold mb-1">
-                    National ID Number (Ghana Card / Voter ID) *
+                    National ID Number (NIN / Voter's Card) *
                   </label>
                   <input
                     type="text"
                     value={nationalId}
                     onChange={(e) => setNationalId(e.target.value)}
-                    placeholder="e.g. GHA-718293041-9"
+                    placeholder="e.g. NIN-71829304192"
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   />
                 </div>
@@ -238,7 +330,7 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+233 24 000 0000"
+                    placeholder="+234 803 000 0000"
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   />
                 </div>
@@ -306,25 +398,24 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
             </div>
           )}
 
-          {/* STEP 2: Farm & Cooperative Details */}
+          {/* STEP 2: LGA -> Hub, Farmer Group (Single), and Multiple Crops */}
           {currentStep === 2 && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-stone-700 font-semibold mb-1">
-                    Administrative District *
+                    Local Government Area (LGA) *
                   </label>
                   <select
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value)}
+                    value={lga}
+                    onChange={(e) => handleLgaChange(e.target.value)}
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   >
-                    <option value="Ashanti Central">Ashanti Central</option>
-                    <option value="Ashanti South">Ashanti South</option>
-                    <option value="Ejura Sekyedumase">Ejura Sekyedumase</option>
-                    <option value="Ejisu Juaben">Ejisu Juaben</option>
-                    <option value="Sekyere West">Sekyere West</option>
-                    <option value="Sekyere Afram Plains">Sekyere Afram Plains</option>
+                    {allManagedLgas.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -336,48 +427,54 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
                     type="text"
                     value={community}
                     onChange={(e) => setCommunity(e.target.value)}
-                    placeholder="e.g. Adansi Asokwa"
+                    placeholder="e.g. Idanre Hills"
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   />
                 </div>
+              </div>
 
+              {/* Governing Glean Agro Hub (Locked to LGA) */}
+              {assignedHub && (
+                <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <Building2 className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
+                    <div>
+                      <div className="font-bold text-emerald-950">
+                        Governing Hub: {assignedHub.name} ({assignedHub.hubCode})
+                      </div>
+                      <div className="text-[11px] text-emerald-800">
+                        Auto-assigned for <strong>{lga}</strong> • Coordinator: {assignedHub.managerName} ({assignedHub.managerPhone})
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-semibold text-[10px] shrink-0">
+                    LGA Locked
+                  </span>
+                </div>
+              )}
+
+              {/* Farmer Group (Strictly 1 Group per Farmer, routed via Group Head) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-stone-700 font-semibold mb-1">
-                    Cooperative Affiliation
+                    Farmer Group (1 Group Only) *
                   </label>
                   <select
-                    value={cooperative}
-                    onChange={(e) => setCooperative(e.target.value)}
+                    value={selectedGroup?.id || ''}
+                    onChange={(e) => setFarmerGroupId(e.target.value)}
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   >
-                    <option value="Golden Pod Cocoa Growers">Golden Pod Cocoa Growers</option>
-                    <option value="Sunrise Organic Grains">Sunrise Organic Grains</option>
-                    <option value="Savanna Legume Producers">Savanna Legume Producers</option>
-                    <option value="Bono Green Valley Co-op">Bono Green Valley Co-op</option>
-                    <option value="Independent (No Cooperative)">Independent (No Cooperative)</option>
+                    {eligibleGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.groupCode})
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-stone-700 font-semibold mb-1">
-                    Primary Crop Type
-                  </label>
-                  <select
-                    value={primaryCrop}
-                    onChange={(e) => setPrimaryCrop(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
-                  >
-                    <option value="Cocoa">Cocoa (Theobroma cacao)</option>
-                    <option value="Yellow Maize">Yellow Maize (Zea mays)</option>
-                    <option value="Soybeans">Soybeans (Glycine max)</option>
-                    <option value="Cassava">Cassava (Manihot esculenta)</option>
-                    <option value="Coffee">Coffee (Coffea canephora)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    Estimated Farm Land Area (Hectares)
+                    Estimated Total Land Area (Hectares)
                   </label>
                   <input
                     type="number"
@@ -387,6 +484,44 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
                     onChange={(e) => setFarmSize(parseFloat(e.target.value) || 0)}
                     className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
                   />
+                </div>
+              </div>
+
+              {selectedGroup && (
+                <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl flex items-center justify-between text-[11px]">
+                  <div className="flex items-center gap-2 text-stone-700">
+                    <Users className="w-4 h-4 text-stone-500" />
+                    <span>
+                      Group Head: <strong className="text-stone-900">{selectedGroup.groupHeadName}</strong> • {selectedGroup.groupHeadPhone}
+                    </span>
+                  </div>
+                  <span className="text-stone-500">Group engagements route via Head</span>
+                </div>
+              )}
+
+              {/* Multiple Crops Selection */}
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1.5">
+                  Cultivated Crops (Select Multiple based on Farm Parcels) *
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {AVAILABLE_CROPS.map((crop) => {
+                    const isSelected = selectedCrops.includes(crop);
+                    return (
+                      <button
+                        key={crop}
+                        type="button"
+                        onClick={() => toggleCrop(crop)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                          isSelected
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        {isSelected ? `✓ ${crop}` : crop}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -425,7 +560,7 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => geo.setManualCoordinates(6.4528, -1.5849, 4.0)}
+                    onClick={() => geo.setManualCoordinates(7.976, 3.591, 4.0)}
                     className="text-[11px] text-emerald-800 hover:underline"
                   >
                     (Simulate Field Fix)
@@ -475,25 +610,25 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
                     <span className="font-bold text-stone-900">{phone}</span>
                   </div>
                   <div>
-                    <span className="text-stone-500 block text-[11px]">Location</span>
+                    <span className="text-stone-500 block text-[11px]">LGA & Community</span>
                     <span className="font-bold text-stone-900">
-                      {community}, {district}
+                      {community}, {lga}
                     </span>
                   </div>
                   <div>
-                    <span className="text-stone-500 block text-[11px]">Primary Crop & Size</span>
+                    <span className="text-stone-500 block text-[11px]">Glean Agro Hub</span>
+                    <span className="font-bold text-emerald-800">{assignedHub?.name}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-500 block text-[11px]">Farmer Group (Head)</span>
                     <span className="font-bold text-stone-900">
-                      {primaryCrop} • {farmSize} Ha
+                      {selectedGroup?.name} ({selectedGroup?.groupHeadName})
                     </span>
                   </div>
                   <div>
-                    <span className="text-stone-500 block text-[11px]">Cooperative</span>
-                    <span className="font-bold text-stone-900">{cooperative}</span>
-                  </div>
-                  <div>
-                    <span className="text-stone-500 block text-[11px]">Enrolling Officer</span>
+                    <span className="text-stone-500 block text-[11px]">Crops & Est. Size</span>
                     <span className="font-bold text-stone-900">
-                      {currentUserName} ({activeRole})
+                      {selectedCrops.join(', ')} • {farmSize} Ha
                     </span>
                   </div>
                   <div>
@@ -508,7 +643,7 @@ export const FarmerRegistrationWizard: React.FC<WizardProps> = ({
               <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Offline Resilience:</strong> If working without mobile cellular reception, selecting "Save as Offline Draft" will preserve this registration locally in IndexedDB until sync is executed.
+                  <strong>Offline Resilience:</strong> If working without mobile cellular reception, selecting "Save Offline Draft" will preserve this registration locally in IndexedDB until sync is executed.
                 </span>
               </div>
             </div>

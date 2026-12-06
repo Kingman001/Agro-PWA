@@ -12,8 +12,32 @@ export interface UserProfile {
   displayName: string;
   role: UserRole;
   station: string;
+  hubId?: string;
   avatarUrl?: string;
   active: boolean;
+}
+
+export interface AgroHub {
+  id: string;
+  hubCode: string;
+  name: string;
+  state: string;
+  managedLgas: string[]; // 1 or more LGAs coordinated by this hub
+  managerName: string;
+  managerPhone: string;
+}
+
+export interface FarmerGroup {
+  id: string;
+  groupCode: string;
+  name: string;
+  lga: string;
+  hubId: string;
+  hubName: string;
+  groupHeadFarmerId?: string;
+  groupHeadName: string;
+  groupHeadPhone: string;
+  cooperative?: string;
 }
 
 export type FarmerStatus = 'Active' | 'Pending Verification' | 'Suspended';
@@ -28,9 +52,17 @@ export interface Farmer {
   gender: Gender;
   dateOfBirth: string;
   community: string;
-  district: string;
+  lga: string;       // Local Government Area
+  district: string;  // Kept synced with LGA for backwards compatibility
+  hubId: string;     // Strictly resolved from the AgroHub managing this LGA
+  hubName: string;
+  farmerGroupId: string;   // Strictly 1 Farmer Group per farmer
+  farmerGroupName: string;
+  groupHeadName?: string;
+  groupHeadPhone?: string;
   cooperative: string;
-  primaryCrop: string;
+  crops: string[];         // Multiple crops determined by number/size of farmlands
+  primaryCrop: string;     // Primary crop (first entry of crops) for summary views
   farmSizeEstimateHa: number;
   status: FarmerStatus;
   photoUrl?: string;
@@ -57,14 +89,19 @@ export type PlotStatus = 'Active' | 'Fallow' | 'Harvested' | 'Inspection Due';
 export interface FarmPlot {
   id: string;
   plotCode: string;
-  farmerId: string;
+  farmerId: string; // Strictly 1 owner farmer (1 farm cannot belong to multiple farmers)
   farmerName: string;
   farmerPhone?: string;
   locationName: string;
+  lga: string;
   district: string;
+  hubId: string;
+  hubName: string;
   latitude: number;
   longitude: number;
-  areaHectares: number;
+  areaHectares: number; // Calculated from GPS boundaryPolygon coordinates
+  perimeterMeters?: number;
+  gpsVerified?: boolean;
   cropTypes: string[];
   soilType: string;
   irrigationType: string;
@@ -144,7 +181,7 @@ export interface WarehouseTransaction {
   unitOfMeasure: string;
   batchNumber?: string;
   referenceDoc: string; // Waybill, delivery note, voucher, or supervisor signoff
-  sourceDestination: string; // e.g. "Main Depot A -> Kumasi Satellite", "Supplier: Yara Ghana", "Farmer: Kofi Manu"
+  sourceDestination: string; // e.g. "Ibadan Depot -> Kano Satellite", "Supplier: Notore Nigeria", "Farmer: Babajide Ogunleye"
   authorizedBy: string; // Supervisor name/ID
   officerId: string;
   officerName: string;
@@ -194,4 +231,13 @@ export interface OfflineDraft {
     longitude: number;
     accuracy: number;
   };
+}
+
+export interface CallTarget {
+  recipientName: string;
+  recipientRole: 'Farmer' | 'Farmer Group Head' | 'Hub Manager';
+  phone: string;
+  farmerId?: string;
+  groupName?: string;
+  hubName?: string;
 }

@@ -46,6 +46,8 @@ interface SpreadsheetTableProps<T> {
   actionButton?: React.ReactNode;
   canExport?: boolean;
   canImport?: boolean;
+  hideSearchBar?: boolean;
+  searchPlaceholder?: string;
 }
 
 export function SpreadsheetTable<T extends Record<string, any>>({
@@ -63,6 +65,8 @@ export function SpreadsheetTable<T extends Record<string, any>>({
   actionButton,
   canExport = true,
   canImport = true,
+  hideSearchBar = false,
+  searchPlaceholder = 'Search within table (names, codes, districts, batches)...',
 }: SpreadsheetTableProps<T>) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -138,10 +142,11 @@ export function SpreadsheetTable<T extends Record<string, any>>({
   // 5. Pagination
   const totalItems = sortedData.length;
   const totalPages = Math.ceil(totalItems / pageSize) || 1;
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
+  }, [sortedData, safePage, pageSize]);
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -276,19 +281,25 @@ export function SpreadsheetTable<T extends Record<string, any>>({
       {/* Search and Column Filters Bar */}
       <div className="p-3 bg-stone-50/40 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* Search */}
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder="Search within table (names, codes, districts, batches)..."
-            className="w-full pl-9 pr-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600 focus:border-emerald-600"
-          />
-        </div>
+        {!hideSearchBar ? (
+          <div className="relative flex-1 min-w-[200px] max-w-md">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full pl-9 pr-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600 focus:border-emerald-600"
+            />
+          </div>
+        ) : (
+          <div className="text-[11px] text-stone-500 font-medium">
+            Column filters & sorting:
+          </div>
+        )}
 
         {/* Column Specific Dropdowns */}
         <div className="flex flex-wrap items-center gap-2">
@@ -466,11 +477,11 @@ export function SpreadsheetTable<T extends Record<string, any>>({
           <span>
             Showing{' '}
             <strong className="text-stone-900">
-              {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1}
+              {totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1}
             </strong>{' '}
             to{' '}
             <strong className="text-stone-900">
-              {Math.min(currentPage * pageSize, totalItems)}
+              {Math.min(safePage * pageSize, totalItems)}
             </strong>{' '}
             of <strong className="text-stone-900">{totalItems}</strong> entries
           </span>
@@ -503,19 +514,19 @@ export function SpreadsheetTable<T extends Record<string, any>>({
 
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage(Math.max(safePage - 1, 1))}
+              disabled={safePage <= 1}
               className="p-1 rounded border border-stone-200 bg-white text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-stone-50"
               aria-label="Previous page"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="px-2 text-xs font-semibold text-stone-800">
-              {currentPage} / {totalPages}
+              {safePage} / {totalPages}
             </span>
             <button
-              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage(Math.min(safePage + 1, totalPages))}
+              disabled={safePage >= totalPages}
               className="p-1 rounded border border-stone-200 bg-white text-stone-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-stone-50"
               aria-label="Next page"
             >

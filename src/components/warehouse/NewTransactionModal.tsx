@@ -296,7 +296,7 @@ export const NewTransactionModal: React.FC<NewTxProps> = ({
                 type="text"
                 value={sourceDestination}
                 onChange={(e) => setSourceDestination(e.target.value)}
-                placeholder="e.g. Golden Pod Co-op or Port Terminal Takoradi"
+                placeholder="e.g. Odua Cocoa Co-op or Apapa Port Terminal, Lagos"
                 className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:ring-1 focus:ring-emerald-600 focus:outline-none"
               />
             </div>

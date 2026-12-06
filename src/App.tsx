@@ -7,6 +7,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   UserRole,
   UserProfile,
+  AgroHub,
+  FarmerGroup,
   Farmer,
   FarmPlot,
   FieldMonitoringLog,
@@ -14,9 +16,12 @@ import {
   WarehouseTransaction,
   AuditLogEntry,
   OfflineDraft,
+  CallTarget,
 } from './types';
 import {
   SAMPLE_USERS,
+  INITIAL_AGRO_HUBS,
+  INITIAL_FARMER_GROUPS,
   INITIAL_FARMERS,
   INITIAL_PLOTS,
   INITIAL_MONITORING_LOGS,
@@ -25,6 +30,7 @@ import {
   INITIAL_AUDIT_LOGS,
 } from './services/sampleData';
 import { calculateItemBalances } from './services/inventoryLedger';
+import { getHubForLga } from './services/geoUtils';
 import { offlineStorage } from './services/offlineStorage';
 import { auth, logoutUser, syncUserProfile } from './services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -33,6 +39,7 @@ import { LoginScreen } from './components/auth/LoginScreen';
 import { Header } from './components/common/Header';
 import { Sidebar, AppModuleId } from './components/common/Sidebar';
 import { OfflineBanner } from './components/common/OfflineBanner';
+import { CallDialogModal } from './components/common/CallDialogModal';
 
 import { DashboardModule } from './components/dashboard/DashboardModule';
 import { FarmerRegistryModule } from './components/registry/FarmerRegistryModule';
@@ -71,10 +78,12 @@ export default function App() {
   const [isSidebarMobileOpen, setIsSidebarMobileOpen] = useState(false);
 
   // Core Agricultural Operational Data
+  const [agroHubs] = useState<AgroHub[]>(INITIAL_AGRO_HUBS);
+  const [farmerGroups] = useState<FarmerGroup[]>(INITIAL_FARMER_GROUPS);
   const [farmers, setFarmers] = useState<Farmer[]>(INITIAL_FARMERS);
   const [plots, setPlots] = useState<FarmPlot[]>(INITIAL_PLOTS);
   const [monitoringLogs, setMonitoringLogs] = useState<FieldMonitoringLog[]>(INITIAL_MONITORING_LOGS);
-  const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>(INITIAL_WAREHOUSE_ITEMS);
+  const [warehouseItems] = useState<WarehouseItem[]>(INITIAL_WAREHOUSE_ITEMS);
   const [transactions, setTransactions] = useState<WarehouseTransaction[]>(INITIAL_WAREHOUSE_TRANSACTIONS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
 
@@ -86,6 +95,7 @@ export default function App() {
   const [isRegisterWizardOpen, setIsRegisterWizardOpen] = useState(false);
   const [isMonitoringModalOpen, setIsMonitoringModalOpen] = useState(false);
   const [isNewTxModalOpen, setIsNewTxModalOpen] = useState(false);
+  const [activeCallTarget, setActiveCallTarget] = useState<CallTarget | null>(null);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -98,7 +108,6 @@ export default function App() {
           setActiveRole(profile.role);
           localStorage.setItem('glean_auth_user', JSON.stringify(profile));
 
-          // Ensure profile is in available users list
           setAvailableUsers((prev) => {
             if (!prev.some((u) => u.uid === profile.uid)) {
               return [profile, ...prev];
@@ -218,7 +227,7 @@ export default function App() {
       isDraft ? 'FARMER_SAVED_LOCAL_DRAFT' : 'FARMER_ENROLLED_REGISTRY',
       'Farmer',
       farmer.id,
-      `Registered ${farmer.fullName} (${farmer.registrationNumber}) in ${farmer.district}`
+      `Registered ${farmer.fullName} (${farmer.registrationNumber}) under ${farmer.hubName} / Group: ${farmer.farmerGroupName}`
     );
   };
 
@@ -227,6 +236,35 @@ export default function App() {
       prev.map((f) => (f.id === farmerId ? { ...f, status: newStatus, updatedAt: new Date().toISOString() } : f))
     );
     logAuditEvent('FARMER_STATUS_UPDATED', 'Farmer', farmerId, `Changed status to ${newStatus}`);
+  };
+
+  const handleAddPlot = (newPlot: FarmPlot) => {
+    const updatedPlots = [newPlot, ...plots];
+    setPlots(updatedPlots);
+
+    // Sync single owner farmer's crop diversity and mapped total hectares
+    setFarmers((prev) =>
+      prev.map((f) => {
+        if (f.id !== newPlot.farmerId) return f;
+        const ownerPlots = updatedPlots.filter((p) => p.farmerId === f.id);
+        const totalMappedHa = ownerPlots.reduce((sum, p) => sum + p.areaHectares, 0);
+        const mergedCrops = Array.from(new Set([...f.crops, ...newPlot.cropTypes]));
+        return {
+          ...f,
+          crops: mergedCrops,
+          primaryCrop: mergedCrops[0] || f.primaryCrop,
+          farmSizeEstimateHa: Number(totalMappedHa.toFixed(2)),
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+
+    logAuditEvent(
+      'FARM_PLOT_GPS_MAPPED',
+      'FarmPlot',
+      newPlot.id,
+      `Mapped ${newPlot.plotCode} (${newPlot.areaHectares} Ha, ${newPlot.perimeterMeters || 0}m) for farmer ${newPlot.farmerName} under ${newPlot.hubName}`
+    );
   };
 
   const handleAddMonitoringLog = async (log: FieldMonitoringLog, isDraft: boolean) => {
@@ -271,6 +309,19 @@ export default function App() {
     );
   };
 
+  const handleInitiateCall = (target: CallTarget) => {
+    setActiveCallTarget(target);
+  };
+
+  const handleLogCall = (target: CallTarget, note: string) => {
+    logAuditEvent(
+      'CALL_INITIATED',
+      target.recipientRole,
+      target.farmerId || target.phone,
+      `Call to ${target.recipientName} (${target.phone}): ${note}`
+    );
+  };
+
   const handleSyncAllDrafts = async () => {
     setIsSyncing(true);
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -298,28 +349,53 @@ export default function App() {
     setOfflineDrafts([]);
   };
 
-  // CSV Import handlers
+  // CSV Import handlers enforcing LGA -> Hub & Single Farmer Group invariants
   const handleImportFarmers = (importedRows: Record<string, string>[]) => {
-    const imported: Farmer[] = importedRows.map((r, i) => ({
-      id: `frm-imp-${Date.now()}-${i}`,
-      registrationNumber: r.registrationNumber || r.RegistrationNumber || `GA-WR-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      fullName: r.fullName || r.FarmerName || r['Farmer Full Name'] || 'Unknown Farmer',
-      nationalId: r.nationalId || r.NationalId || 'N/A',
-      phone: r.phone || r.Phone || 'N/A',
-      gender: (r.gender as any) || 'Male',
-      dateOfBirth: r.dateOfBirth || '1985-01-01',
-      community: r.community || 'N/A',
-      district: r.district || 'Ashanti Central',
-      cooperative: r.cooperative || 'Golden Pod Cocoa Growers',
-      primaryCrop: r.primaryCrop || 'Cocoa',
-      farmSizeEstimateHa: parseFloat(r.farmSizeEstimateHa || r['Land (Ha)']) || 2.5,
-      status: 'Active',
-      registeredBy: currentUser.uid,
-      registeredByName: currentUser.displayName,
-      registeredAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      syncStatus: 'synced',
-    }));
+    const imported: Farmer[] = importedRows.map((r, i) => {
+      const rowLga = r.lga || r.LGA || r.district || 'Oyo Oke-Ogun';
+      const resolvedHub = getHubForLga(rowLga, agroHubs) || agroHubs[0];
+      const matchedGroup =
+        farmerGroups.find((g) => g.lga.toLowerCase() === rowLga.toLowerCase()) ||
+        farmerGroups.find((g) => g.hubId === resolvedHub.id) ||
+        farmerGroups[0];
+      const rawCrops = (r.crops || r.primaryCrop || 'Cocoa')
+        .split(/[,;|]/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const crops = rawCrops.length > 0 ? rawCrops : ['Cocoa'];
+
+      return {
+        id: `frm-imp-${Date.now()}-${i}`,
+        registrationNumber:
+          r.registrationNumber ||
+          r.RegistrationNumber ||
+          `GA-NG-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        fullName: r.fullName || r.FarmerName || r['Farmer Full Name'] || 'Unknown Farmer',
+        nationalId: r.nationalId || r.NationalId || 'N/A',
+        phone: r.phone || r.Phone || 'N/A',
+        gender: (r.gender as any) || 'Male',
+        dateOfBirth: r.dateOfBirth || '1985-01-01',
+        community: r.community || 'N/A',
+        lga: rowLga,
+        district: rowLga,
+        hubId: resolvedHub.id,
+        hubName: resolvedHub.name,
+        farmerGroupId: matchedGroup.id,
+        farmerGroupName: matchedGroup.name,
+        groupHeadName: matchedGroup.groupHeadName,
+        groupHeadPhone: matchedGroup.groupHeadPhone,
+        cooperative: r.cooperative || matchedGroup.cooperative || matchedGroup.name,
+        crops,
+        primaryCrop: crops[0],
+        farmSizeEstimateHa: parseFloat(r.farmSizeEstimateHa || r['Land (Ha)']) || 2.5,
+        status: 'Active',
+        registeredBy: currentUser.uid,
+        registeredByName: currentUser.displayName,
+        registeredAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        syncStatus: 'synced',
+      };
+    });
 
     setFarmers((prev) => [...imported, ...prev]);
     logAuditEvent('FARMER_REGISTRY_CSV_IMPORTED', 'Farmer', 'Bulk', `Imported ${imported.length} smallholders via CSV`);
@@ -409,9 +485,13 @@ export default function App() {
                 farmers={farmers}
                 plots={plots}
                 monitoringLogs={monitoringLogs}
+                agroHubs={agroHubs}
+                farmerGroups={farmerGroups}
                 onAddFarmer={handleAddFarmer}
                 onUpdateFarmerStatus={handleUpdateFarmerStatus}
                 onImportFarmers={handleImportFarmers}
+                onAddPlot={handleAddPlot}
+                onInitiateCall={handleInitiateCall}
                 activeRole={activeRole}
                 currentUserId={currentUser.uid}
                 currentUserName={currentUser.displayName}
@@ -419,7 +499,15 @@ export default function App() {
             )}
 
             {currentModule === 'mapping' && (
-              <FarmMapsModule plots={plots} activeRole={activeRole} />
+              <FarmMapsModule
+                plots={plots}
+                farmers={farmers}
+                agroHubs={agroHubs}
+                activeRole={activeRole}
+                currentUserId={currentUser.uid}
+                onAddPlot={handleAddPlot}
+                onInitiateCall={handleInitiateCall}
+              />
             )}
 
             {currentModule === 'monitoring' && (
@@ -454,6 +542,9 @@ export default function App() {
                 plots={plots}
                 monitoringLogs={monitoringLogs}
                 balances={warehouseBalances}
+                agroHubs={agroHubs}
+                farmerGroups={farmerGroups}
+                onInitiateCall={handleInitiateCall}
                 activeRole={activeRole}
               />
             )}
@@ -486,6 +577,8 @@ export default function App() {
           activeRole={activeRole}
           currentUserId={currentUser.uid}
           currentUserName={currentUser.displayName}
+          agroHubs={agroHubs}
+          farmerGroups={farmerGroups}
         />
       )}
 
@@ -509,6 +602,15 @@ export default function App() {
           activeRole={activeRole}
           currentUserId={currentUser.uid}
           currentUserName={currentUser.displayName}
+        />
+      )}
+
+      {/* Voice Call Initiation & Audit Modal */}
+      {activeCallTarget && (
+        <CallDialogModal
+          target={activeCallTarget}
+          onClose={() => setActiveCallTarget(null)}
+          onLogCall={handleLogCall}
         />
       )}
     </div>

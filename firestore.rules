@@ -87,12 +87,52 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------
+    // Glean Agro Hubs (LGA Governance)
+    // ----------------------------------------------------
+    function isValidAgroHub(data) {
+      return data.hubCode is string && data.hubCode.size() > 0 && data.hubCode.size() <= 32 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+             data.managedLgas is list && data.managedLgas.size() >= 1 &&
+             data.managerName is string && data.managerName.size() <= 100 &&
+             data.managerPhone is string && data.managerPhone.size() <= 24;
+    }
+
+    match /agroHubs/{hubId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(hubId) && isValidAgroHub(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // ----------------------------------------------------
+    // Farmer Groups (1 Group Head per Group)
+    // ----------------------------------------------------
+    function isValidFarmerGroup(data) {
+      return data.groupCode is string && data.groupCode.size() > 0 && data.groupCode.size() <= 32 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+             data.lga is string && data.lga.size() > 0 && data.lga.size() <= 80 &&
+             data.hubId is string && data.hubId.size() > 0 && data.hubId.size() <= 64 &&
+             data.groupHeadName is string && data.groupHeadName.size() > 0 && data.groupHeadName.size() <= 100 &&
+             data.groupHeadPhone is string && data.groupHeadPhone.size() <= 24;
+    }
+
+    match /farmerGroups/{groupId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || isFieldSupervisor() || isRegistrationOfficer()) &&
+                               isValidId(groupId) && isValidFarmerGroup(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // ----------------------------------------------------
     // Farmer Registry Collection
+    // Invariants: strictly 1 farmerGroupId, 1 hubId governing LGA, >=1 crops
     // ----------------------------------------------------
     function isValidFarmer(data) {
       return data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 120 &&
              data.phone is string && data.phone.size() <= 24 &&
-             data.district is string && data.district.size() <= 80 &&
+             data.lga is string && data.lga.size() > 0 && data.lga.size() <= 80 &&
+             data.hubId is string && data.hubId.size() > 0 && data.hubId.size() <= 64 &&
+             data.farmerGroupId is string && data.farmerGroupId.size() > 0 && data.farmerGroupId.size() <= 64 &&
+             data.crops is list && data.crops.size() >= 1 &&
              data.status in ['Active', 'Pending Verification', 'Suspended'];
     }
 
@@ -103,18 +143,21 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidFarmer(incoming()) && (
         isAdmin() ||
         isFieldSupervisor() ||
-        (isRegistrationOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'community', 'district', 'cooperative', 'primaryCrop', 'photoUrl', 'updatedAt'])) ||
-        (isFieldOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'primaryCrop', 'updatedAt']))
+        (isRegistrationOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'community', 'lga', 'district', 'hubId', 'hubName', 'farmerGroupId', 'farmerGroupName', 'cooperative', 'crops', 'primaryCrop', 'photoUrl', 'updatedAt'])) ||
+        (isFieldOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'crops', 'primaryCrop', 'farmSizeEstimateHa', 'updatedAt']))
       );
       allow delete: if isAdmin();
     }
 
     // ----------------------------------------------------
     // Farm Plots Collection
+    // Invariant: 1 farm plot belongs strictly to 1 single farmerId
     // ----------------------------------------------------
     function isValidFarmPlot(data) {
       return data.plotCode is string && data.plotCode.size() > 0 && data.plotCode.size() <= 32 &&
-             data.farmerId is string && data.farmerId.size() <= 64 &&
+             data.farmerId is string && data.farmerId.size() > 0 && data.farmerId.size() <= 64 &&
+             data.lga is string && data.lga.size() > 0 && data.lga.size() <= 80 &&
+             data.hubId is string && data.hubId.size() > 0 && data.hubId.size() <= 64 &&
              data.areaHectares is number && data.areaHectares >= 0 &&
              data.status in ['Active', 'Fallow', 'Harvested', 'Inspection Due'];
     }
@@ -126,7 +169,7 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidFarmPlot(incoming()) && (
         isAdmin() ||
         isFieldSupervisor() ||
-        (isFieldOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['cropTypes', 'soilType', 'irrigationType', 'status', 'coordinates', 'areaHectares', 'updatedAt']))
+        (isFieldOfficer() && incoming().diff(existing()).affectedKeys().hasOnly(['cropTypes', 'soilType', 'irrigationType', 'status', 'boundaryPolygon', 'latitude', 'longitude', 'areaHectares', 'perimeterMeters', 'gpsVerified', 'updatedAt']))
       );
       allow delete: if isAdmin();
     }
@@ -182,7 +225,6 @@ service cloud.firestore {
 
     match /warehouseTransactions/{txId} {
       allow get, list: if isSignedIn();
-      // Ledger records are strictly append-only: create is allowed for warehouse staff, updates/deletes prohibited
       allow create: if (isAdmin() || isWarehouseOfficer()) &&
                        isValidId(txId) && isValidWarehouseTx(incoming());
       allow update: if false; // Immutable ledger rule

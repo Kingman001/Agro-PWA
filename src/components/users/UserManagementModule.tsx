@@ -211,7 +211,7 @@ export const UserManagementModule: React.FC<UsersProps> = ({ users, onAddUser, a
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Yaa Pokuaa"
+                  placeholder="e.g. Zainab Ibrahim"
                   className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600"
                 />
               </div>
@@ -222,7 +222,7 @@ export const UserManagementModule: React.FC<UsersProps> = ({ users, onAddUser, a
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="y.pokuaa@gleanagro.org"
+                  placeholder="z.ibrahim@gleanagro.ng"
                   className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600"
                 />
               </div>
@@ -246,7 +246,7 @@ export const UserManagementModule: React.FC<UsersProps> = ({ users, onAddUser, a
                   type="text"
                   value={station}
                   onChange={(e) => setStation(e.target.value)}
-                  placeholder="e.g. Western District Silos"
+                  placeholder="e.g. Kano Grains Silos"
                   className="w-full px-3 py-2 border border-stone-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600"
                 />
               </div>
