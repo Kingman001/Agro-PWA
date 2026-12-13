@@ -1,0 +1,33 @@
+[project]
+name = "glean-agro-api"
+version = "1.0.0"
+description = "Glean Agro Operations modular monolith backend (FastAPI + PostGIS + Clerk + S3/R2)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.6",
+  "uvicorn[standard]>=0.34.0",
+  "pydantic>=2.10.4",
+  "pydantic-settings>=2.7.1",
+  "sqlalchemy>=2.0.37",
+  "psycopg[binary]>=3.2.4",
+  "geoalchemy2>=0.17.0",
+  "shapely>=2.0.6",
+  "alembic>=1.14.1",
+  "pyjwt[crypto]>=2.10.1",
+  "httpx>=0.28.1",
+  "boto3>=1.35.90",
+  "redis>=5.2.1",
+  "celery>=5.4.0",
+  "python-multipart>=0.0.20",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.4",
+  "pytest-asyncio>=0.25.2",
+  "ruff>=0.8.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -177,7 +177,8 @@ export interface WarehouseTransaction {
   itemName: string;
   category: WarehouseCategory;
   transactionType: TransactionType;
-  quantity: number; // positive number; sign derived by transactionType logic
+  adjustmentDirection?: 'INCREASE' | 'DECREASE';
+  quantity: number; // positive number; sign derived by transactionType logic and adjustmentDirection
   unitOfMeasure: string;
   batchNumber?: string;
   referenceDoc: string; // Waybill, delivery note, voucher, or supervisor signoff

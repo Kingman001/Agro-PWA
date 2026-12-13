@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Glean Agro Field Ops",
+    "slug": "glean-agro-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "gleanagro",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ng.gleanagro.fieldops",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Glean Agro captures farm boundary GPS coordinates and officer inspection locations.",
+        "NSCameraUsageDescription": "Glean Agro captures farmer profile photos and field crop inspection evidence."
+      }
+    },
+    "android": {
+      "package": "ng.gleanagro.fieldops",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Glean Agro to record exact farm GPS boundaries."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Glean Agro to capture farmer KYC and crop inspection photos."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -246,20 +246,27 @@ export const WarehouseModule: React.FC<WarehouseProps> = ({
       header: 'Quantity',
       sortable: true,
       align: 'right',
-      render: (t) => (
-        <span
-          className={`font-mono font-bold ${
-            t.transactionType === 'RECEIPT' || t.transactionType === 'RETURN'
-              ? 'text-emerald-800'
-              : t.transactionType === 'ISSUE' || t.transactionType === 'DISPATCH'
-              ? 'text-blue-800'
-              : 'text-stone-800'
-          }`}
-        >
-          {t.transactionType === 'RECEIPT' || t.transactionType === 'RETURN' ? `+${t.quantity}` : `-${t.quantity}`}{' '}
-          <span className="text-[10px] font-normal">{t.unitOfMeasure.split(' ')[0]}</span>
-        </span>
-      ),
+      render: (t) => {
+        const isPositive =
+          t.transactionType === 'RECEIPT' ||
+          t.transactionType === 'RETURN' ||
+          (t.transactionType === 'ADJUSTMENT' && t.adjustmentDirection !== 'DECREASE' && t.quantity >= 0);
+        const absQty = Math.abs(t.quantity);
+        return (
+          <span
+            className={`font-mono font-bold ${
+              isPositive
+                ? 'text-emerald-800'
+                : t.transactionType === 'ISSUE' || t.transactionType === 'DISPATCH'
+                ? 'text-blue-800'
+                : 'text-amber-800'
+            }`}
+          >
+            {isPositive ? `+${absQty}` : `-${absQty}`}{' '}
+            <span className="text-[10px] font-normal">{t.unitOfMeasure.split(' ')[0]}</span>
+          </span>
+        );
+      },
     },
     {
       key: 'referenceDoc',

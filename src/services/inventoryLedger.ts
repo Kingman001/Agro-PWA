@@ -71,7 +71,7 @@ export function calculateItemBalances(
           }
           break;
         case 'ADJUSTMENT':
-          totalAdjustments += qty;
+          totalAdjustments += tx.adjustmentDirection === 'DECREASE' ? -Math.abs(qty) : qty;
           break;
       }
     }
