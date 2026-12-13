@@ -150,7 +150,6 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-1.5 truncate">
           <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span className="truncate">
-            <strong>Fictional Demo Environment:</strong> Role-based access enforcement active for{' '}
             <span className="font-semibold underline decoration-amber-400">{activeRole}</span>. Database & local draft sync simulation enabled.
           </span>
         </div>
